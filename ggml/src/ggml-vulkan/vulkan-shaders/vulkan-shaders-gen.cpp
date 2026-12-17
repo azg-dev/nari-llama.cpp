@@ -945,6 +945,7 @@ void process_shaders() {
     string_to_spv("trellis_side_butterfly", "trellis_side_butterfly.comp", {});
     for (int b = 1; b <= 6; ++b) {
         string_to_spv("trellis_product_" + std::to_string(b), "trellis_product.comp", {{"BITS", std::to_string(b)}});
+        string_to_spv("trellis_product_subgroup_" + std::to_string(b), "trellis_product.comp", {{"BITS", std::to_string(b)}, {"TRELLIS_SUBGROUP", "1"}});
     }
 
     string_to_spv("split_k_reduce", "mul_mat_split_k_reduce.comp", {});

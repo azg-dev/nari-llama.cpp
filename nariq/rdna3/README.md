@@ -1,6 +1,8 @@
 # NariQ on RDNA3: active port
 
-Status on 2026-11-24: **not yet a usable AMD model runtime**.
+Status on 2026-12-12: the Vulkan trellis linear path passes deterministic
+operator tests on llvmpipe, a software Vulkan driver. The RX 7900 XTX has not
+been tested. See [RUNME.md](RUNME.md) for the hardware check.
 Branch: `rdna3-vulkan`, based on Nari commit `8e0e016e0cd13f153380bde2bec01add08eae85e`.
 
 
@@ -29,12 +31,12 @@ Backend smoke test (no model needed):
 
 Verified on lavapipe 2026-11-28 (needs GGML_VK_VISIBLE_DEVICES=0 there;
 ggml skips CPU-type devices by default). On the 7900 XTX host run it without
-that override; it should report gfx1103-class capabilities (fp16, warp 32/64,
-coopmat if driver exposes it).
+that override if the 7900 XTX is the only GPU, or select the intended device
+as described in [RUNME.md](RUNME.md).
 
-Software-Vulkan status unchanged: the 44 isolated cases in
-`nariq/rdna3/tests/` still prove shader math only, not RDNA3 compatibility or
-speed. ggml integration, model evaluation and AMD hardware runs remain open.
+The 44 isolated cases in `nariq/rdna3/tests/` test the shader math. The integrated
+`test-trellis` additionally exercises the ggml Vulkan backend. Neither software
+test establishes RDNA3 compatibility or speed.
 
 ## Backend decision
 
@@ -81,9 +83,10 @@ transforms, output parts and input/output permutations.
 
 These are simple direct-sum transforms for a correctness baseline, not tuned
 butterfly implementations. They have quadratic work and must not be mistaken
-for production-ready kernels. None is wired into the ggml Vulkan backend.
-The independent transform oracle is a dense FP64 Kronecker matrix; the
-composed oracle is the existing native CPU `ggml_trellis_dequantize`.
+for production-ready kernels. These prototype shaders are separate from the
+integrated backend. The independent transform oracle is a dense FP64
+Kronecker matrix; the composed oracle is the existing native CPU
+`ggml_trellis_dequantize`.
 
 The one-command check always runs isolated primitives. To enable the extra
 native composed check, set `NARIQ_TEST_LIBRARY` to your built
@@ -92,13 +95,32 @@ reported as a skipped composed check, not a native parity pass. The checked-in
 software baseline includes all 44 cases (18 decode/product, 20 side/gather,
 6 composed), with native comparison enabled.
 
+### Integrated Vulkan operator tests, Dec 12
+
+The Vulkan backend implements coded linear operations; coded embeddings stay
+on CPU. `test-trellis` passes on CPU and llvmpipe Vulkan for TRL1-6, including
+transforms, permutations and batches. The Vulkan run passes both with the
+8-lane subgroup reduction and with `GGML_VK_DISABLE_TRELLIS_SUBGROUP=1`.
+The subgroup path requires full compute subgroups and shuffle support; the
+fallback shader has no subgroup instructions.
+
+### Dec 17 delivery check
+
+The lane-order fix was reconstructed from the recorded edits against
+`e32b0cd2ce725779e8fa079edc94e45d1d9b547c` and rechecked. The optimized dispatch
+uses the reported default subgroup size with full compute subgroups, rather
+than requesting an explicit size override. The two product shader variants for
+each of TRL1-6 compiled and passed SPIR-V validation. On llvmpipe (subgroup size
+8), 60 standalone dispatches across both paths agreed within tolerance with an
+independent CPU oracle (30 paired inputs; worst absolute difference `1.12e-5`).
+The tests include partial output bands, odd K chunk counts and token-batch tails.
+These checks are on the integrated product shader binaries in isolation, not a
+fresh full ggml/Vulkan build or a physical 7900 XTX run.
+
 ## What is NOT verified or implemented
 
 - No AMD GPU, NVIDIA GPU or real RDNA3 driver run. Software Vulkan is not a GPU
   benchmark and establishes neither RDNA3 compatibility nor useful speed.
-- The new shader is **not registered with ggml-vulkan**. No AMD full-model run.
-- ggml scheduling, scratch lifetimes and backend allocation plumbing remain.
-  Isolated transforms/gathers work only through the prototype test harness.
 - No model weights downloaded or evaluated yet. No full-model KL, perplexity,
   generation quality or speed result. CPU synthetic checks do not establish
   correctness against the released model.

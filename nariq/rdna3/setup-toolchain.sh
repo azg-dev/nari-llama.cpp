@@ -8,7 +8,8 @@
 #
 # Usage:
 #   bash nariq/rdna3/setup-toolchain.sh            # fetch SDK + configure + build
-#   bash nariq/rdna3/setup-toolchain.sh configure  # skip SDK download if present
+#   BUILD_TARGET=test-trellis bash nariq/rdna3/setup-toolchain.sh
+#   BUILD_JOBS=2 bash nariq/rdna3/setup-toolchain.sh
 #
 # Low-memory hosts (<4GB RAM): the generated mul_mm.comp.cpp (~79MB of SPIR-V
 # byte arrays) OOMs gcc at any -O. Build with -O1 (script default) and split
@@ -20,6 +21,8 @@ SDKROOT="${VULKAN_SDK_ROOT:-$HOME/.local/vulkansdk}"
 SDK="$SDKROOT/$SDKVER/x86_64"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="${BUILD_DIR:-$REPO/build-vk}"
+TARGET="${BUILD_TARGET:-ggml-vulkan}"
+JOBS="${BUILD_JOBS:-2}"
 
 if [ ! -x "$SDK/bin/glslc" ]; then
     mkdir -p "$SDKROOT"
@@ -47,9 +50,9 @@ cmake -B "$BUILD" -S "$REPO" \
     -DCMAKE_CXX_FLAGS_RELEASE='-O1' -DCMAKE_C_FLAGS_RELEASE='-O1' \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-cmake --build "$BUILD" --target ggml-vulkan -j"$(nproc)" || {
-    echo ">> if cc1plus was OOM-killed on mul_mm.comp.cpp, run:"
-    echo "   python3 $REPO/nariq/rdna3/lowmem-build.py && cmake --build $BUILD --target ggml-vulkan"
+cmake --build "$BUILD" --target "$TARGET" -j"$JOBS" || {
+    echo ">> if the compiler was OOM-killed on a generated shader translation unit, run:"
+    printf '   python3 %q %q && cmake --build %q --target %q -j1\n' "$REPO/nariq/rdna3/lowmem-build.py" "$BUILD" "$BUILD" "$TARGET"
     exit 1
 }
-echo ">> OK: $BUILD/bin/libggml-vulkan.so"
+echo ">> OK: $TARGET built in $BUILD"

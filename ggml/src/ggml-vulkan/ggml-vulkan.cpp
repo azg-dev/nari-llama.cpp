@@ -3741,8 +3741,20 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
     ggml_vk_create_pipeline(device, device->pipeline_trellis_side_block, "trellis_side_block", trellis_side_block_len, trellis_side_block_data, "main", 1, sizeof(vk_trellis_side_push_constants), {256, 1, 1}, {}, 1);
     ggml_vk_create_pipeline(device, device->pipeline_trellis_side_cross, "trellis_side_cross", trellis_side_cross_len, trellis_side_cross_data, "main", 2, sizeof(vk_trellis_side_push_constants), {256, 1, 1}, {}, 1);
     ggml_vk_create_pipeline(device, device->pipeline_trellis_side_butterfly, "trellis_side_butterfly", trellis_side_butterfly_len, trellis_side_butterfly_data, "main", 1, sizeof(vk_trellis_side_push_constants), {256, 1, 1}, {}, 1);
+    // The subgroup variant computes its own lane ordering; it requires all
+    // lanes active and must never load on devices lacking compute shuffle.
+    // Use the device default size with no varying-size flag; explicitly pinning
+    // a size would also require checking maxComputeWorkgroupSubgroups.
+    const bool trellis_subgroup = device->subgroup_basic && device->subgroup_shuffle &&
+        device->subgroup_require_full_support && device->subgroup_size >= 8 &&
+        device->subgroup_size % 8 == 0 && 256 % device->subgroup_size == 0 &&
+        !getenv("GGML_VK_DISABLE_TRELLIS_SUBGROUP");
 #define GGML_VK_TRELLIS_PRODUCT_PIPELINE(B) \
-    ggml_vk_create_pipeline(device, device->pipeline_trellis_product[B-1], "trellis_product_" #B, trellis_product_##B##_len, trellis_product_##B##_data, "main", 4, sizeof(vk_trellis_product_push_constants), {256, 1, 1}, {}, 1);
+    ggml_vk_create_pipeline(device, device->pipeline_trellis_product[B-1], "trellis_product_" #B, \
+        trellis_subgroup ? trellis_product_subgroup_##B##_len : trellis_product_##B##_len, \
+        trellis_subgroup ? trellis_product_subgroup_##B##_data : trellis_product_##B##_data, \
+        "main", 4, sizeof(vk_trellis_product_push_constants), {256, 1, 1}, {}, 1, false, \
+        trellis_subgroup, 0);
     GGML_VK_TRELLIS_PRODUCT_PIPELINE(1)
     GGML_VK_TRELLIS_PRODUCT_PIPELINE(2)
     GGML_VK_TRELLIS_PRODUCT_PIPELINE(3)
